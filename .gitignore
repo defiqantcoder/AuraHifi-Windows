@@ -1,0 +1,26 @@
+node_modules/
+build/
+/dist/
+coverage/
+.DS_Store
+*.log
+.env*
+!.env.example
+target/
+src-tauri/target/
+src-tauri/gen/schemas/
+addons/target/
+addons/*/plugin.wasm
+dist-release/
+src-tauri/addons/dist/*/
+src-tauri/addons/dist/bundled_addons.json
+
+# Local planning, agent rules & design artifacts (hidden from GitHub)
+agents/
+plan/
+design/
+DESIGN.md
+metadata.json
+bun.lock
+public/assets/aistudio/
+
