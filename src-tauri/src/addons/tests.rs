@@ -118,6 +118,54 @@ fn test_ed25519_and_sha256_verification() {
     assert!(dev_report.developer_bypass);
 }
 
+#[test]
+fn test_verify_addon_rejects_mismatched_id_and_version_with_matching_hash() {
+    let dummy_wasm = b"\x00asm\x01\x00\x00\x00metadata-binding-test";
+    let sha256_hex = compute_sha256(dummy_wasm);
+
+    let sk = first_party_signing_key();
+    let sig_hex = sign_addon(&sk, "test-plugin", "1.0.0", &sha256_hex);
+
+    let manifest = AddonManifest {
+        id: "test-plugin".into(),
+        name: "Test Plugin".into(),
+        version: "1.0.0".into(),
+        api_version: "aura.addon/v1".into(),
+        plugin_type: "metadata".into(),
+        author: "AuraHiFi First-Party".into(),
+        description: "Test".into(),
+        license: Some("Apache-2.0".into()),
+        allowed_hosts: vec!["musicbrainz.org".into()],
+        max_memory_mb: 32,
+        memory_max_pages: 512,
+        max_http_response_bytes: 10485760,
+        wasi: false,
+        host_functions: vec!["compute_chromaprint_fp".into()],
+        sha256: sha256_hex,
+        signature: sig_hex,
+        signer_key_id: "aurahifi-ed25519-2026".into(),
+    };
+
+    // Baseline valid
+    assert!(
+        verify_addon(&manifest, dummy_wasm, false)
+            .expect("Valid manifest should verify")
+            .verified
+    );
+
+    // Mismatched id with matching Wasm hash must fail
+    let mut wrong_id = manifest.clone();
+    wrong_id.id = "other-plugin".into();
+    let err_id = verify_addon(&wrong_id, dummy_wasm, false).unwrap_err();
+    assert!(err_id.contains("Ed25519 signature verification failed"));
+
+    // Mismatched version with matching Wasm hash must fail
+    let mut wrong_version = manifest;
+    wrong_version.version = "2.0.0".into();
+    let err_ver = verify_addon(&wrong_version, dummy_wasm, false).unwrap_err();
+    assert!(err_ver.contains("Ed25519 signature verification failed"));
+}
+
 #[tokio::test]
 async fn test_host_functions_scoped_credential_denial() {
     let ctx = Arc::new(HostContext::new(None));

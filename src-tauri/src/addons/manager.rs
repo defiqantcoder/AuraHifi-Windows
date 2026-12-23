@@ -155,7 +155,12 @@ impl AddonManager {
                 for entry in entries.flatten() {
                     let path = entry.path();
                     if path.is_dir() {
-                        let _ = self.load_addon_from_dir(&path, false).await;
+                        if let Err(err) = self.load_addon_from_dir(&path, false).await {
+                            eprintln!(
+                                "[AuraHiFi][WARN] Rejected bundled add-on '{}': {err}",
+                                path.display()
+                            );
+                        }
                     }
                 }
             }
@@ -366,7 +371,11 @@ impl AddonManager {
 
     /// Update in-memory tracks for host function lookup.
     pub fn update_memory_tracks(&self, tracks: &[TrackSummary]) {
-        let mut guard = self.ctx.memory_tracks.lock().unwrap();
+        let mut guard = self
+            .ctx
+            .memory_tracks
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         *guard = tracks.to_vec();
     }
 }

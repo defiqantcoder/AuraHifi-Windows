@@ -33,7 +33,14 @@ foreach ($entry in $FirstPartyAddons) {
 }
 
 Write-Host "[AuraHiFi] Signing first-party add-on dist manifests..."
+$signArgs = @()
+$hasExternalKey = (-not [string]::IsNullOrWhiteSpace($env:AURAHIFI_SIGNING_KEY_HEX)) -or (-not [string]::IsNullOrWhiteSpace($env:AURAHIFI_SIGNING_KEY_FILE))
+if (-not $hasExternalKey) {
+    Write-Host "[AuraHiFi][WARN] No AURAHIFI_SIGNING_KEY_HEX / AURAHIFI_SIGNING_KEY_FILE set; using explicit --dev-seed."
+    $signArgs += "--dev-seed"
+}
 cargo run --manifest-path (Join-Path $RootDir "src-tauri\Cargo.toml") --features dev-signing --bin sign_addons -- `
+    @signArgs `
     (Join-Path $DistDir "lyrics-art") `
     (Join-Path $DistDir "metadata-enricher") `
     (Join-Path $DistDir "smart-playlists")
@@ -46,13 +53,22 @@ foreach ($entry in $FirstPartyAddons) {
     $actualSha = (Get-FileHash -Algorithm SHA256 -Path $wasmPath).Hash.ToLowerInvariant()
     $manifest = Get-Content -Raw -Path $manifestPath | ConvertFrom-Json
     $manifestSha = $manifest.sha256.ToLowerInvariant()
+    $manifestSig = [string]$manifest.signature
+    $manifestKeyId = [string]$manifest.signerKeyId
 
     if ($actualSha -ne $manifestSha) {
         Write-Error "ERROR: $addonId manifest.json sha256 ($manifestSha) != built wasm sha256 ($actualSha)."
         exit 1
-    } else {
-        Write-Host "OK: $addonId synced, signed & SHA-256 verified ($actualSha)"
     }
+    if ([string]::IsNullOrWhiteSpace($manifestSig) -or $manifestSig -notmatch '^[0-9a-fA-F]{128}$') {
+        Write-Error "ERROR: $addonId manifest.json is missing a valid 64-byte hex Ed25519 signature."
+        exit 1
+    }
+    if ([string]::IsNullOrWhiteSpace($manifestKeyId)) {
+        Write-Error "ERROR: $addonId manifest.json is missing signerKeyId."
+        exit 1
+    }
+    Write-Host "OK: $addonId synced, signed ($manifestKeyId) & SHA-256 verified ($actualSha)"
 }
 
 $advSrc = Join-Path $AddonsDir "target\$Target\release\adversarial_fixture.wasm"

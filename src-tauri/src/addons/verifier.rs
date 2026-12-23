@@ -47,9 +47,9 @@ pub fn sign_addon(signing_key: &SigningKey, id: &str, version: &str, sha256_hex:
     hex::encode(signature.to_bytes())
 }
 
-/// Generates the standard development/first-party signing key from the trusted seed.
-/// Gated behind `test` or `dev-signing` so production release binaries never embed a signing seed.
-#[cfg(any(test, feature = "dev-signing"))]
+/// Generates the standard development/first-party signing key from the trusted test seed.
+/// Strictly `#[cfg(test)]` so release builds and non-test binaries never embed a signing seed.
+#[cfg(test)]
 pub fn first_party_signing_key() -> SigningKey {
     let seed_hash = Sha256::digest(b"aurahifi-first-party-addon-signer-v1-2026");
     let mut seed = [0u8; 32];
