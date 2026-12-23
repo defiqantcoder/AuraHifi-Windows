@@ -93,7 +93,9 @@ host_fn!(pub compute_chromaprint_fp_fn(ctx: HostContext; input: String) -> Strin
         Some(PathBuf::from(p))
     } else if let Some(ref tid) = track_id_opt {
         let ctx_data = ctx.get()?;
-        let ctx_guard = ctx_data.lock().unwrap();
+        let ctx_guard = ctx_data
+            .lock()
+            .map_err(|_| extism::Error::msg("Host context mutex poisoned"))?;
         if let Some(ref db) = ctx_guard.db {
             if let Ok(Some(t)) = db.get_track_by_id(tid) {
                 Some(PathBuf::from(t.path))
@@ -101,7 +103,10 @@ host_fn!(pub compute_chromaprint_fp_fn(ctx: HostContext; input: String) -> Strin
                 None
             }
         } else {
-            let guard = ctx_guard.memory_tracks.lock().unwrap();
+            let guard = ctx_guard
+                .memory_tracks
+                .lock()
+                .map_err(|_| extism::Error::msg("Memory tracks mutex poisoned"))?;
             guard.iter().find(|t| &t.id == tid).map(|t| PathBuf::from(&t.path))
         }
     } else {
@@ -264,7 +269,9 @@ host_fn!(pub query_sqlite_vec_fn(ctx: HostContext; input: String) -> String {
     }
 
     let ctx_data = ctx.get()?;
-    let ctx_guard = ctx_data.lock().unwrap();
+    let ctx_guard = ctx_data
+        .lock()
+        .map_err(|_| extism::Error::msg("Host context mutex poisoned"))?;
     let results = if let Some(ref db) = ctx_guard.db {
         db.query_vector(&req.table, &req.vector, req.limit)
             .unwrap_or_default()
@@ -313,8 +320,13 @@ host_fn!(pub propose_tag_diff_fn(ctx: HostContext; input: String) -> String {
     };
 
     let ctx_data = ctx.get()?;
-    let ctx_guard = ctx_data.lock().unwrap();
-    let mut guard = ctx_guard.pending_tag_diffs.lock().unwrap();
+    let ctx_guard = ctx_data
+        .lock()
+        .map_err(|_| extism::Error::msg("Host context mutex poisoned"))?;
+    let mut guard = ctx_guard
+        .pending_tag_diffs
+        .lock()
+        .map_err(|_| extism::Error::msg("Pending tag diffs mutex poisoned"))?;
     guard.insert(req.track_id.clone(), proposal);
 
     let res = serde_json::json!({
@@ -355,7 +367,9 @@ host_fn!(pub save_lyrics_cache_fn(ctx: HostContext; input: String) -> String {
     let lines_json = lines_data.to_string();
 
     let ctx_data = ctx.get()?;
-    let ctx_guard = ctx_data.lock().unwrap();
+    let ctx_guard = ctx_data
+        .lock()
+        .map_err(|_| extism::Error::msg("Host context mutex poisoned"))?;
     if let Some(ref db) = ctx_guard.db {
         let _ = db.save_lyrics_cache(&req.track_id, &req.source, &lines_json);
     }

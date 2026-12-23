@@ -14,10 +14,17 @@ use std::time::{Duration, Instant};
 
 use aurahifi_lib::addons::host_functions::{create_host_functions, HostContext};
 use aurahifi_lib::addons::manifest::AddonManifest;
-use aurahifi_lib::addons::verifier::{
-    compute_sha256, first_party_signing_key, sign_addon, verify_addon,
-};
+use aurahifi_lib::addons::verifier::{compute_sha256, sign_addon, verify_addon};
+use ed25519_dalek::SigningKey;
 use extism::{Manifest as ExtismManifest, PluginBuilder, Wasm};
+use sha2::{Digest, Sha256};
+
+fn test_signing_key() -> SigningKey {
+    let seed_hash = Sha256::digest(b"aurahifi-first-party-addon-signer-v1-2026");
+    let mut seed = [0u8; 32];
+    seed.copy_from_slice(&seed_hash);
+    SigningKey::from_bytes(&seed)
+}
 
 fn get_adversarial_wasm_bytes() -> Vec<u8> {
     let candidates = [
@@ -43,7 +50,7 @@ fn get_adversarial_wasm_bytes() -> Vec<u8> {
 
 fn create_valid_manifest(id: &str, wasm_bytes: &[u8], allowed_hosts: Vec<String>) -> AddonManifest {
     let sha256 = compute_sha256(wasm_bytes);
-    let signing_key = first_party_signing_key();
+    let signing_key = test_signing_key();
     let signature = sign_addon(&signing_key, id, "1.0.0", &sha256);
 
     AddonManifest {

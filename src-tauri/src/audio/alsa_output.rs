@@ -852,6 +852,8 @@ fn run_feeder_loop(
                                 file_decoded = true;
                                 let mut pcm_samples = Vec::new();
                                 let mut current_file_frame: u64 = 0;
+                                let mut consecutive_decode_errors: u32 = 0;
+                                const MAX_CONSECUTIVE_DECODE_ERRORS: u32 = 16;
                                 let cue_end_frame: u64 = if cue_end_ms > 0 {
                                     (cue_end_ms.saturating_mul(file_sr as u64)) / 1000
                                 } else {
@@ -907,46 +909,50 @@ fn run_feeder_loop(
                                             if packet.track_id != symphonia_track_id {
                                                 continue;
                                             }
-                                            if let Ok(decoded) = decoder.decode(&packet) {
-                                                pcm_samples.clear();
-                                                decoded.copy_to_vec_interleaved::<i32>(
-                                                    &mut pcm_samples,
-                                                );
-                                                let pkt_frames =
-                                                    (pcm_samples.len() / file_ch) as u64;
-                                                current_file_frame =
-                                                    current_file_frame.saturating_add(pkt_frames);
-
-                                                // Apply Spatial DSP & software volume unless Bit-Perfect 0.0 dB locked
-                                                let vol_locked = control
-                                                    .volume_locked_zero_db
-                                                    .load(Ordering::Acquire);
-                                                let is_spatial_or_transitioning = dsp_pipeline
-                                                    .lock()
-                                                    .map(|dsp| {
-                                                        dsp.switcher.target_mode()
-                                                            == AudioMode::Spatial
-                                                            || dsp.switcher.is_transitioning()
-                                                    })
-                                                    .unwrap_or(false);
-
-                                                if !vol_locked || is_spatial_or_transitioning {
-                                                    let inv = 1.0_f32 / 2_147_483_648.0_f32;
-                                                    f32_scratch.clear();
-                                                    f32_scratch.extend(
-                                                        pcm_samples
-                                                            .iter()
-                                                            .map(|&s| (s as f32) * inv),
+                                            match decoder.decode(&packet) {
+                                                Ok(decoded) => {
+                                                    consecutive_decode_errors = 0;
+                                                    pcm_samples.clear();
+                                                    decoded.copy_to_vec_interleaved::<i32>(
+                                                        &mut pcm_samples,
                                                     );
-                                                    if file_ch == 2 {
-                                                        if let Ok(mut dsp) = dsp_pipeline.lock() {
-                                                            dsp.process_stereo_interleaved_f32(
-                                                                &mut f32_scratch,
-                                                            );
+                                                    let pkt_frames =
+                                                        (pcm_samples.len() / file_ch) as u64;
+                                                    current_file_frame = current_file_frame
+                                                        .saturating_add(pkt_frames);
+
+                                                    // Apply Spatial DSP & software volume unless Bit-Perfect 0.0 dB locked
+                                                    let vol_locked = control
+                                                        .volume_locked_zero_db
+                                                        .load(Ordering::Acquire);
+                                                    let is_spatial_or_transitioning = dsp_pipeline
+                                                        .lock()
+                                                        .map(|dsp| {
+                                                            dsp.switcher.target_mode()
+                                                                == AudioMode::Spatial
+                                                                || dsp.switcher.is_transitioning()
+                                                        })
+                                                        .unwrap_or(false);
+
+                                                    if !vol_locked || is_spatial_or_transitioning {
+                                                        let inv = 1.0_f32 / 2_147_483_648.0_f32;
+                                                        f32_scratch.clear();
+                                                        f32_scratch.extend(
+                                                            pcm_samples
+                                                                .iter()
+                                                                .map(|&s| (s as f32) * inv),
+                                                        );
+                                                        if file_ch == 2 {
+                                                            if let Ok(mut dsp) = dsp_pipeline.lock()
+                                                            {
+                                                                dsp.process_stereo_interleaved_f32(
+                                                                    &mut f32_scratch,
+                                                                );
+                                                            }
                                                         }
-                                                    }
-                                                    let gain =
-                                                        if control.is_muted.load(Ordering::Acquire)
+                                                        let gain = if control
+                                                            .is_muted
+                                                            .load(Ordering::Acquire)
                                                         {
                                                             0.0_f32
                                                         } else if vol_locked {
@@ -958,53 +964,97 @@ fn run_feeder_loop(
                                                                     .load(Ordering::Acquire),
                                                             )
                                                         };
-                                                    for (dst, &src) in pcm_samples
-                                                        .iter_mut()
-                                                        .zip(f32_scratch.iter())
-                                                    {
-                                                        let scaled = (src * gain).clamp(-1.0, 1.0);
-                                                        *dst = (scaled * 2_147_483_647.0) as i32;
+                                                        for (dst, &src) in pcm_samples
+                                                            .iter_mut()
+                                                            .zip(f32_scratch.iter())
+                                                        {
+                                                            let scaled =
+                                                                (src * gain).clamp(-1.0, 1.0);
+                                                            *dst =
+                                                                (scaled * 2_147_483_647.0) as i32;
+                                                        }
                                                     }
-                                                }
 
-                                                update_live_telemetry_from_i32(
-                                                    &control,
-                                                    &pcm_samples,
-                                                    file_ch,
-                                                    file_sr,
-                                                );
+                                                    update_live_telemetry_from_i32(
+                                                        &control,
+                                                        &pcm_samples,
+                                                        file_ch,
+                                                        file_sr,
+                                                    );
 
-                                                for &sample in &pcm_samples {
-                                                    while producer.push(sample).is_err() {
+                                                    for &sample in &pcm_samples {
+                                                        while producer.push(sample).is_err() {
+                                                            if control
+                                                                .stop_requested
+                                                                .load(Ordering::Acquire)
+                                                                || control
+                                                                    .unplug_halted
+                                                                    .load(Ordering::Acquire)
+                                                                || control
+                                                                    .seek_requested
+                                                                    .load(Ordering::Acquire)
+                                                            {
+                                                                break;
+                                                            }
+                                                            thread::sleep(Duration::from_millis(4));
+                                                        }
                                                         if control
                                                             .stop_requested
                                                             .load(Ordering::Acquire)
                                                             || control
                                                                 .unplug_halted
                                                                 .load(Ordering::Acquire)
-                                                            || control
-                                                                .seek_requested
-                                                                .load(Ordering::Acquire)
+                                                        {
+                                                            return;
+                                                        }
+                                                        if control
+                                                            .seek_requested
+                                                            .load(Ordering::Acquire)
                                                         {
                                                             break;
                                                         }
-                                                        thread::sleep(Duration::from_millis(4));
                                                     }
-                                                    if control
-                                                        .stop_requested
-                                                        .load(Ordering::Acquire)
-                                                        || control
-                                                            .unplug_halted
-                                                            .load(Ordering::Acquire)
+                                                }
+                                                Err(
+                                                    symphonia::core::errors::Error::DecodeError(
+                                                        err,
+                                                    ),
+                                                ) => {
+                                                    consecutive_decode_errors += 1;
+                                                    control
+                                                        .xrun_count
+                                                        .fetch_add(1, Ordering::Relaxed);
+                                                    eprintln!(
+                                                        "[AuraHiFi][WARN] Non-fatal decode error ({consecutive_decode_errors}/{MAX_CONSECUTIVE_DECODE_ERRORS}): {err}"
+                                                    );
+                                                    if consecutive_decode_errors
+                                                        >= MAX_CONSECUTIVE_DECODE_ERRORS
                                                     {
-                                                        return;
-                                                    }
-                                                    if control
-                                                        .seek_requested
-                                                        .load(Ordering::Acquire)
-                                                    {
+                                                        control
+                                                            .stream_eof
+                                                            .store(true, Ordering::Release);
+                                                        control
+                                                            .playing
+                                                            .store(false, Ordering::Release);
                                                         break;
                                                     }
+                                                    continue;
+                                                }
+                                                Err(
+                                                    symphonia::core::errors::Error::ResetRequired,
+                                                ) => {
+                                                    decoder.reset();
+                                                    continue;
+                                                }
+                                                Err(err) => {
+                                                    eprintln!(
+                                                        "[AuraHiFi][WARN] Fatal decode error: {err}"
+                                                    );
+                                                    control
+                                                        .stream_eof
+                                                        .store(true, Ordering::Release);
+                                                    control.playing.store(false, Ordering::Release);
+                                                    break;
                                                 }
                                             }
                                         }
@@ -1013,7 +1063,31 @@ fn run_feeder_loop(
                                             control.playing.store(false, Ordering::Release);
                                             break;
                                         }
-                                        Err(_) => {
+                                        Err(symphonia::core::errors::Error::DecodeError(err)) => {
+                                            consecutive_decode_errors += 1;
+                                            control.xrun_count.fetch_add(1, Ordering::Relaxed);
+                                            eprintln!(
+                                                "[AuraHiFi][WARN] Non-fatal packet error ({consecutive_decode_errors}/{MAX_CONSECUTIVE_DECODE_ERRORS}): {err}"
+                                            );
+                                            if consecutive_decode_errors
+                                                >= MAX_CONSECUTIVE_DECODE_ERRORS
+                                            {
+                                                control.stream_eof.store(true, Ordering::Release);
+                                                control.playing.store(false, Ordering::Release);
+                                                break;
+                                            }
+                                            continue;
+                                        }
+                                        Err(symphonia::core::errors::Error::ResetRequired) => {
+                                            decoder.reset();
+                                            continue;
+                                        }
+                                        Err(err) => {
+                                            eprintln!(
+                                                "[AuraHiFi][WARN] Fatal demuxer error: {err}"
+                                            );
+                                            control.stream_eof.store(true, Ordering::Release);
+                                            control.playing.store(false, Ordering::Release);
                                             break;
                                         }
                                     }

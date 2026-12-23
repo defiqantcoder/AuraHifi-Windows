@@ -185,7 +185,8 @@ fn fetch_art_internal(input: String) -> Result<String, Error> {
 
     let caa_url = format!(
         "https://coverartarchive.org/release/{}/{}",
-        req.release_mbid, size_str
+        url_encode(&req.release_mbid),
+        size_str
     );
 
     let http_req = HttpRequest::new(&caa_url)
@@ -270,11 +271,7 @@ fn parse_lrc(lrc_text: &str) -> Vec<SyncedLyricLine> {
 }
 
 fn is_allowed_art_url(url: &str) -> bool {
-    let rest = if let Some(r) = url.strip_prefix("https://") {
-        r
-    } else if let Some(r) = url.strip_prefix("http://") {
-        r
-    } else {
+    let Some(rest) = url.strip_prefix("https://") else {
         return false;
     };
 
@@ -315,14 +312,12 @@ fn parse_timecode(tc: &str) -> Option<u64> {
 }
 
 fn url_encode(s: &str) -> String {
-    let mut out = String::new();
-    for c in s.chars() {
-        if c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == '.' || c == '~' {
-            out.push(c);
-        } else if c == ' ' {
-            out.push_str("%20");
+    let mut out = String::with_capacity(s.len());
+    for b in s.bytes() {
+        if b.is_ascii_alphanumeric() || b == b'-' || b == b'_' || b == b'.' || b == b'~' {
+            out.push(b as char);
         } else {
-            out.push_str(&format!("%{:02X}", c as u32));
+            out.push_str(&format!("%{:02X}", b));
         }
     }
     out
@@ -354,9 +349,23 @@ mod tests {
         ));
         assert!(!is_allowed_art_url("https://evil.com/cover.jpg"));
         assert!(!is_allowed_art_url(
+            "http://coverartarchive.org/release/123/front-500"
+        ));
+        assert!(!is_allowed_art_url(
+            "http://archive.org/download/mbid-123/cover.jpg"
+        ));
+        assert!(!is_allowed_art_url(
             "https://coverartarchive.org@evil.com/cover.jpg"
         ));
         assert!(!is_allowed_art_url("https://notarchive.org/cover.jpg"));
         assert!(!is_allowed_art_url("javascript:alert(1)"));
+    }
+
+    #[test]
+    fn url_encode_encodes_utf8_bytes_and_query_delimiters() {
+        assert_eq!(
+            url_encode("Ravel: Boléro & Co."),
+            "Ravel%3A%20Bol%C3%A9ro%20%26%20Co."
+        );
     }
 }

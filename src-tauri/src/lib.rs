@@ -333,6 +333,7 @@ pub fn run() {
                             }
                         }
                         "tray_quit" => {
+                            device_monitor::shutdown_device_monitor();
                             app_handle.exit(0);
                         }
                         _ => {}

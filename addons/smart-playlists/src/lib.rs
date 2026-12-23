@@ -134,10 +134,13 @@ fn try_gemini_online(
     available_tracks: &[TrackSummaryData],
 ) -> Result<SmartPlaylistResult, String> {
     let target_model = req.model.as_deref().unwrap_or("gemini-2.5-flash"); // default free-tier Flash model
+    if !is_valid_gemini_model_id(target_model) {
+        return Err(format!("Invalid Gemini model identifier: '{target_model}'"));
+    }
 
     let url = format!(
-        "https://generativelanguage.googleapis.com/v1beta/models/{}:generateContent?key={}",
-        target_model, api_key
+        "https://generativelanguage.googleapis.com/v1beta/models/{}:generateContent",
+        target_model
     );
 
     let system_instruction = "You are AuraHiFi's precision music playlist planner. Translate the user's natural-language listening vibe and prompt into deterministic playlist parameters.";
@@ -184,7 +187,8 @@ fn try_gemini_online(
 
     let http_req = HttpRequest::new(&url)
         .with_method("POST")
-        .with_header("Content-Type", "application/json");
+        .with_header("Content-Type", "application/json")
+        .with_header("x-goog-api-key", api_key);
 
     let response = extism_pdk::http::request::<String>(&http_req, Some(request_body.to_string()))
         .map_err(|e| format!("HTTP request error: {e}"))?;
@@ -530,6 +534,14 @@ fn score_track(
     }
 
     score
+}
+
+fn is_valid_gemini_model_id(model: &str) -> bool {
+    !model.is_empty()
+        && model.len() <= 128
+        && model
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_' || b == b'.')
 }
 
 #[plugin_fn]

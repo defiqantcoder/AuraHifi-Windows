@@ -22,7 +22,7 @@ ignore = [
     "RUSTSEC-2024-0370", # proc-macro-error (used in gtk3/glib macros)
     "RUSTSEC-2024-0429", # glib 0.18.5 VariantStrIter (transitive via tauri/webkit2gtk)
     "RUSTSEC-2026-0543", # chrono unmaintained (transitive via extism/lofty)
-    "RUSTSEC-2026-0587", # wasmtime-wasi Windows-only drive-prefix escape (WASI denied + Linux-only)
+    "RUSTSEC-2026-0587", # wasmtime-wasi Windows drive-prefix escape (WASI strictly disabled via manifest + with_wasi(false))
     "RUSTSEC-2026-0620", # curve25519-dalek 4.1.3 AVX-512 bug (pinned by ed25519-dalek)
     "RUSTSEC-2026-0633", # wasmtime 49.0.6 (pinned by extism 1.41.0)
     "RUSTSEC-2026-0634", # wasmtime 49.0.6 (pinned by extism 1.41.0)

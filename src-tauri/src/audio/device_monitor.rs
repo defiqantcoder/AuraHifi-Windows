@@ -368,6 +368,13 @@ mod windows_audio_monitor {
     use windows::Win32::UI::Shell::PropertiesSystem::IPropertyStore;
     use windows_core::{implement, Result as WinResult, PCWSTR};
 
+    static MONITOR_SHUTDOWN: AtomicBool = AtomicBool::new(false);
+
+    /// Signals the Windows Core Audio hotplug monitor loop to exit cleanly.
+    pub fn shutdown_windows_device_monitor() {
+        MONITOR_SHUTDOWN.store(true, Ordering::Release);
+    }
+
     fn read_prop_string(
         store: &IPropertyStore,
         key: &windows::Win32::Foundation::PROPERTYKEY,
@@ -737,6 +744,7 @@ mod windows_audio_monitor {
     }
 
     pub fn spawn_windows_device_monitor(app_state: AppState) {
+        MONITOR_SHUTDOWN.store(false, Ordering::Release);
         let _ = thread::Builder::new()
             .name("aurahifi-wasapi-hotplug".into())
             .spawn(move || {
@@ -785,12 +793,15 @@ mod windows_audio_monitor {
                     return;
                 };
 
-                loop {
+                while !MONITOR_SHUTDOWN.load(Ordering::Acquire) {
                     let has_add = added.swap(false, Ordering::AcqRel);
                     let has_remove = removed.swap(false, Ordering::AcqRel);
                     if has_add || has_remove {
                         // Brief settle delay for Windows Audio Endpoint Builder
                         thread::sleep(Duration::from_millis(150));
+                        if MONITOR_SHUTDOWN.load(Ordering::Acquire) {
+                            break;
+                        }
                         let live_devices = enumerate_windows_devices();
                         rt.block_on(reconcile_hotplug_devices(
                             &app_state,
@@ -802,6 +813,11 @@ mod windows_audio_monitor {
                     } else {
                         thread::sleep(Duration::from_millis(200));
                     }
+                }
+
+                let _ = unsafe { enumerator.UnregisterEndpointNotificationCallback(&client) };
+                if com_initialized {
+                    unsafe { CoUninitialize() };
                 }
             });
     }
@@ -945,6 +961,16 @@ pub fn enumerate_audio_devices() -> Vec<AudioDeviceInfo> {
 pub fn spawn_udev_monitor(app_state: AppState) {
     windows_audio_monitor::spawn_windows_device_monitor(app_state);
 }
+
+/// Signals the background audio hotplug monitor to stop cleanly.
+#[cfg(target_os = "windows")]
+pub fn shutdown_device_monitor() {
+    windows_audio_monitor::shutdown_windows_device_monitor();
+}
+
+/// Signals the background audio hotplug monitor to stop cleanly (no-op on non-Windows).
+#[cfg(not(target_os = "windows"))]
+pub fn shutdown_device_monitor() {}
 
 /// Spawns a background OS thread monitoring Linux `udev` subsystem `sound` for USB DAC hotplug.
 #[cfg(target_os = "linux")]

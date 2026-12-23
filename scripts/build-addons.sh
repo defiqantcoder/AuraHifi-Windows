@@ -33,7 +33,7 @@ for entry in "${FIRST_PARTY_ADDONS[@]}"; do
 done
 
 echo "[AuraHiFi] Signing first-party add-on dist manifests..."
-cargo run --manifest-path "$ROOT_DIR/src-tauri/Cargo.toml" --bin sign_addons -- \
+cargo run --manifest-path "$ROOT_DIR/src-tauri/Cargo.toml" --features dev-signing --bin sign_addons -- \
   "$DIST_DIR/lyrics-art" \
   "$DIST_DIR/metadata-enricher" \
   "$DIST_DIR/smart-playlists"

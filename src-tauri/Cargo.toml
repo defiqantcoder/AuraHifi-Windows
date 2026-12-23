@@ -12,13 +12,23 @@ rust-version = "1.77"
 name = "aurahifi_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
+[features]
+default = []
+# Enables the development first-party signing seed helper for local add-on signing tools.
+dev-signing = []
+
+[[bin]]
+name = "sign_addons"
+path = "src/bin/sign_addons.rs"
+required-features = ["dev-signing"]
+
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
 # Tauri v2 Shell & Async Runtime
 tauri = { version = "2", features = ["protocol-asset", "tray-icon"] }
-tokio = { version = "1", features = ["full"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 
@@ -64,7 +74,6 @@ windows = { version = "0.62", features = [
     "Foundation",
     "Media",
     "Win32_Devices_FunctionDiscovery",
-    "Win32_Devices_Properties",
     "Win32_Foundation",
     "Win32_Media_Audio",
     "Win32_Media_KernelStreaming",
@@ -74,8 +83,6 @@ windows = { version = "0.62", features = [
     "Win32_System_Com_StructuredStorage",
     "Win32_System_Power",
     "Win32_System_Threading",
-    "Win32_System_Variant",
     "Win32_System_WinRT",
-    "Win32_System_WinRT_Media",
     "Win32_UI_Shell_PropertiesSystem",
 ] }

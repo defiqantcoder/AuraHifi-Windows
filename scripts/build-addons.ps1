@@ -33,7 +33,7 @@ foreach ($entry in $FirstPartyAddons) {
 }
 
 Write-Host "[AuraHiFi] Signing first-party add-on dist manifests..."
-cargo run --manifest-path (Join-Path $RootDir "src-tauri\Cargo.toml") --bin sign_addons -- `
+cargo run --manifest-path (Join-Path $RootDir "src-tauri\Cargo.toml") --features dev-signing --bin sign_addons -- `
     (Join-Path $DistDir "lyrics-art") `
     (Join-Path $DistDir "metadata-enricher") `
     (Join-Path $DistDir "smart-playlists")

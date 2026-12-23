@@ -110,7 +110,9 @@ fn enrich_internal(input: String) -> Result<String, Error> {
         if !fp_str.is_empty() {
             let acoustid_url = format!(
                 "https://api.acoustid.org/v2/lookup?client={}&meta=recordings+releasegroups&duration={}&fingerprint={}",
-                client_key, duration_secs, fp_str
+                url_encode(client_key),
+                duration_secs,
+                url_encode(fp_str)
             );
             let http_req = HttpRequest::new(&acoustid_url)
                 .with_method("GET")
@@ -151,7 +153,7 @@ fn enrich_internal(input: String) -> Result<String, Error> {
     let mb_query_url = if let Some(ref mbid) = mbid_recording {
         format!(
             "https://musicbrainz.org/ws/2/recording/{}?inc=artists+releases+tags&fmt=json",
-            mbid
+            url_encode(mbid)
         )
     } else {
         format!(
@@ -304,14 +306,12 @@ pub fn run_action(input: String) -> FnResult<String> {
 }
 
 fn url_encode(s: &str) -> String {
-    let mut out = String::new();
-    for c in s.chars() {
-        if c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == '.' || c == '~' {
-            out.push(c);
-        } else if c == ' ' {
-            out.push_str("%20");
+    let mut out = String::with_capacity(s.len());
+    for b in s.bytes() {
+        if b.is_ascii_alphanumeric() || b == b'-' || b == b'_' || b == b'.' || b == b'~' {
+            out.push(b as char);
         } else {
-            out.push_str(&format!("%{:02X}", c as u32));
+            out.push_str(&format!("%{:02X}", b));
         }
     }
     out
@@ -320,6 +320,13 @@ fn url_encode(s: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn url_encode_encodes_utf8_bytes_and_query_delimiters() {
+        assert_eq!(url_encode("a&b=c+d"), "a%26b%3Dc%2Bd");
+        assert_eq!(url_encode("café"), "caf%C3%A9");
+        assert_eq!(url_encode("hello world"), "hello%20world");
+    }
 
     #[test]
     fn test_musicbrainz_503_reports_failure_and_backoff() {
